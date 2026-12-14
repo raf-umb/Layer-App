@@ -1,0 +1,387 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#b45309">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<title>Layer Farm Records</title>
+<style>
+:root{--bg:#fffaf0;--card:#fff;--ink:#2b2118;--mute:#7a6a5a;--brand:#b45309;--brand2:#fde68a;--line:#eadfce;--bad:#b91c1c;--good:#15803d}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font-family:system-ui,-apple-system,Roboto,sans-serif;background:var(--bg);color:var(--ink);padding-bottom:76px}
+header{position:sticky;top:0;z-index:5;background:var(--brand);color:#fff;padding:14px 16px;display:flex;justify-content:space-between;align-items:center}
+header h1{font-size:18px;margin:0}
+#badge{cursor:pointer;font-size:12px;background:rgba(255,255,255,.2);padding:3px 8px;border-radius:99px}
+main{padding:12px;max-width:680px;margin:0 auto}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#fff;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;border:0;background:none;padding:8px 2px;font-size:11px;color:var(--mute)}
+nav button span{display:block;font-size:20px}
+nav button.on{color:var(--brand);font-weight:700}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px}
+.stat b{display:block;font-size:20px;margin-top:2px}
+.stat small{color:var(--mute);font-size:12px}
+.pos{color:var(--good)}.neg{color:var(--bad)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border:0}
+.row small{color:var(--mute);display:block}
+.btn{border:0;background:var(--brand);color:#fff;border-radius:10px;padding:11px 14px;font-size:15px;font-weight:600}
+.btn.alt{background:var(--brand2);color:var(--ink)}
+.btn.del{background:#fee2e2;color:var(--bad)}
+.btn.full{width:100%}
+.quick{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
+.quick button{background:var(--brand2);border:0;border-radius:12px;padding:10px 4px;font-size:12px;color:var(--ink)}
+.quick button span{display:block;font-size:22px}
+.seg{display:flex;gap:6px;margin-bottom:10px}
+.seg button{flex:1;border:1px solid var(--line);background:#fff;border-radius:10px;padding:9px 2px;font-size:13px}
+.seg button.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+h2{font-size:16px;margin:4px 0 8px}
+label{display:block;font-size:13px;color:var(--mute);margin:10px 0 4px}
+input,select,textarea{width:100%;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink)}
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:20;display:flex;align-items:flex-end}
+.modal.hidden{display:none}
+.sheet{background:#fff;width:100%;max-height:92vh;overflow:auto;border-radius:18px 18px 0 0;padding:16px;max-width:680px;margin:0 auto}
+.sheet .acts{display:flex;gap:8px;margin-top:16px}.sheet .acts .btn{flex:1}
+#toast{position:fixed;bottom:90px;left:50%;transform:translateX(-50%);background:#2b2118;color:#fff;padding:10px 16px;border-radius:99px;font-size:14px;z-index:30;display:none;max-width:90%;text-align:center}
+.mut{color:var(--mute);font-size:13px}
+ol{padding-left:18px;margin:6px 0}li{margin-bottom:4px;font-size:14px}
+</style>
+</head>
+<body>
+<header><h1 id="title">Layer Farm</h1><span id="badge"></span></header>
+<main id="main"></main>
+<nav id="nav"></nav>
+<div id="modal" class="modal hidden"><div class="sheet" id="sheet"></div></div>
+<div id="toast"></div>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const SHEET_NAME='Layer Farm Records';
+
+/* ---------- schema ---------- */
+const TYPES={
+ batches:{tab:'Batches',label:'Flock batch',icon:'🐣',fields:[
+  {k:'date',l:'Date placed',t:'date'},
+  {k:'name',l:'Batch name (e.g. Batch A – Dec 2026)',t:'text'},
+  {k:'count',l:'Number of birds placed',t:'number'},
+  {k:'age',l:'Age when placed (weeks)',t:'number'},
+  {k:'source',l:'Source / supplier',t:'text'},
+  {k:'cost',l:'Total cost of birds',t:'number'},
+  {k:'notes',l:'Notes',t:'text'}],
+  line:r=>`${r.count} birds · ${r.source||''}`,amt:r=>r.cost,amtNeg:true},
+ eggs:{tab:'Eggs',label:'Egg collection',icon:'🥚',fields:[
+  {k:'date',l:'Date',t:'date'},
+  {k:'batch',l:'Batch',t:'batch'},
+  {k:'good',l:'Good eggs',t:'number'},
+  {k:'rejects',l:'Rejects (cracked / dirty / small)',t:'number'},
+  {k:'notes',l:'Notes',t:'text'}],
+  line:r=>`${bn(r)}${r.good} good · ${r.rejects} rejects`,amt:null},
+ sales:{tab:'Sales',label:'Egg sale',icon:'💰',fields:[
+  {k:'date',l:'Date',t:'date'},
+  {k:'buyer',l:'Buyer',t:'text'},
+  {k:'qty',l:'Quantity',t:'number'},
+  {k:'unit',l:'Unit',t:'select',o:['Tray (30)','Dozen','Piece']},
+  {k:'price',l:'Price per unit',t:'number'},
+  {k:'total',l:'Total amount',t:'number'},
+  {k:'notes',l:'Notes',t:'text'}],
+  line:r=>`${r.buyer||'Sale'} · ${r.qty} ${r.unit}`,amt:r=>r.total},
+ expenses:{tab:'Expenses',label:'Expense',icon:'🧾',fields:[
+  {k:'date',l:'Date',t:'date'},
+  {k:'category',l:'Category',t:'select',o:['Feed','Medicine / Vaccine','Labor','Electricity / Water','Transport','Equipment / Repairs','Packaging (trays)','Other']},
+  {k:'description',l:'Description',t:'text'},
+  {k:'amount',l:'Amount',t:'number'}],
+  line:r=>`${r.category}${r.description?' · '+r.description:''}`,amt:r=>r.amount},
+ mortality:{tab:'Mortality',label:'Mortality',icon:'☠️',fields:[
+  {k:'date',l:'Date',t:'date'},
+  {k:'batch',l:'Batch',t:'batch'},
+  {k:'count',l:'Birds died',t:'number'},
+  {k:'cause',l:'Suspected cause',t:'text'},
+  {k:'notes',l:'Notes',t:'text'}],
+  line:r=>`${bn(r)}${r.count} died${r.cause?' · '+r.cause:''}`,amt:null},
+ culling:{tab:'Culling',label:'Culling',icon:'✂️',fields:[
+  {k:'date',l:'Date',t:'date'},
+  {k:'batch',l:'Batch',t:'batch'},
+  {k:'count',l:'Birds culled',t:'number'},
+  {k:'reason',l:'Reason',t:'select',o:['Low / non-laying','Sick','Old age','Injury','Sold as spent hens','Other']},
+  {k:'income',l:'Income from sale (if any)',t:'number'},
+  {k:'notes',l:'Notes',t:'text'}],
+  line:r=>`${bn(r)}${r.count} culled · ${r.reason||''}`,amt:r=>r.income||null},
+ restock:{tab:'Restock',label:'Top-up (add birds)',icon:'🐔',fields:[
+  {k:'date',l:'Date',t:'date'},
+  {k:'batch',l:'Batch',t:'batch'},
+  {k:'count',l:'Birds added to batch',t:'number'},
+  {k:'source',l:'Source / supplier',t:'text'},
+  {k:'cost',l:'Total cost',t:'number'},
+  {k:'notes',l:'Notes',t:'text'}],
+  line:r=>`${bn(r)}+${r.count} birds · ${r.source||''}`,amt:r=>r.cost,amtNeg:true}
+};
+const cols=t=>['id',...TYPES[t].fields.map(f=>f.k),'updatedAt','deleted'];
+
+/* ---------- storage ---------- */
+let db,cfg;
+function load(){
+ try{db=JSON.parse(localStorage.getItem('layerdb'))||{}}catch{db={}}
+ Object.keys(TYPES).forEach(t=>db[t]=db[t]||[]);
+ try{cfg=JSON.parse(localStorage.getItem('layercfg'))||{}}catch{cfg={}}
+ cfg.currency=cfg.currency||'₱';
+}
+const saveDb=()=>localStorage.setItem('layerdb',JSON.stringify(db));
+const saveCfg=()=>localStorage.setItem('layercfg',JSON.stringify(cfg));
+const live=t=>db[t].filter(r=>!r.deleted);
+const money=n=>cfg.currency+(Number(n)||0).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+const sum=(arr,k)=>arr.reduce((a,r)=>a+(Number(r[k])||0),0);
+const num=n=>(Number(n)||0).toLocaleString();
+
+/* ---------- ui state ---------- */
+let screen='home',flockTab='batches',month=today().slice(0,7);
+const NAV=[['home','🏠','Home'],['eggs','🥚','Eggs'],['sales','💰','Sales'],['expenses','🧾','Expenses'],['flock','🐔','Flock'],['sync','☁️','Drive']];
+function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>t.style.display='none',3500)}
+function go(s){screen=s;render()}
+function batchName(id){if(!id)return 'No batch';const b=db.batches.find(x=>x.id===id);return b?(b.name||b.date):'(deleted batch)'}
+function bn(r){return r.batch?batchName(r.batch)+' · ':''}
+function flockCount(){return sum(live('batches'),'count')+sum(live('restock'),'count')-sum(live('mortality'),'count')-sum(live('culling'),'count')}
+function bStats(b){
+ const f=t=>live(t).filter(r=>r.batch===b.id);
+ const birds=(+b.count||0)+sum(f('restock'),'count')-sum(f('mortality'),'count')-sum(f('culling'),'count');
+ const eg=f('eggs'),wk=new Date(Date.now()-7*864e5).toISOString().slice(0,10);
+ const e7=eg.filter(r=>r.date>=wk);
+ const days=new Set(e7.map(r=>r.date)).size;
+ const rate=birds>0&&days?Math.round(sum(e7,'good')+sum(e7,'rejects'))/days/birds*100:0;
+ const ageW=Math.floor((+b.age||0)+(Date.now()-new Date(b.date))/6048e5);
+ return {birds,rate:Math.round(rate),died:sum(f('mortality'),'count'),culled:sum(f('culling'),'count'),good:sum(eg,'good'),rej:sum(eg,'rejects'),ageW};
+}
+
+function render(){
+ $('#nav').innerHTML=NAV.map(([k,i,l])=>`<button class="${screen===k?'on':''}" onclick="go('${k}')"><span>${i}</span>${l}</button>`).join('');
+ $('#badge').textContent=cfg.dirty?'● unsynced':(cfg.lastSync?'✓ synced':'');
+ const m=$('#main');
+ if(screen==='home'){$('#title').textContent='Layer Farm Records';m.innerHTML=home()}
+ else if(screen==='flock'){$('#title').textContent='Flock';m.innerHTML=flock()}
+ else if(screen==='sync'){$('#title').textContent='Google Drive';m.innerHTML=syncView()}
+ else{$('#title').textContent=TYPES[screen].label+'s';m.innerHTML=list(screen)}
+}
+
+function home(){
+ const inM=r=>(r.date||'').startsWith(month);
+ const eg=live('eggs').filter(inM),sl=live('sales').filter(inM),ex=live('expenses').filter(inM);
+ const mo=live('mortality').filter(inM),cu=live('culling').filter(inM),rs=live('restock').filter(inM),bt=live('batches').filter(inM);
+ const good=sum(eg,'good'),rej=sum(eg,'rejects');
+ const rev=sum(sl,'total')+sum(cu,'income'),exp=sum(ex,'amount')+sum(rs,'cost')+sum(bt,'cost'),profit=rev-exp;
+ const birds=flockCount();
+ const t=live('eggs').filter(r=>r.date===today());
+ const tg=sum(t,'good'),tr=sum(t,'rejects');
+ const rate=birds>0?Math.round((tg+tr)/birds*100):0;
+ return `
+ <div class="quick">${Object.keys(TYPES).map(k=>`<button onclick="openForm('${k}')"><span>${TYPES[k].icon}</span>${TYPES[k].label}</button>`).join('')}</div>
+ <div class="grid">
+  <div class="stat"><small>Birds in flock</small><b>${num(birds)}</b></div>
+  <div class="stat"><small>Today's lay rate</small><b>${rate}%</b></div>
+  <div class="stat"><small>Today good eggs</small><b>${num(tg)}</b></div>
+  <div class="stat"><small>Today rejects</small><b>${num(tr)}</b></div>
+ </div>
+ <h2 style="margin-top:16px">Month summary</h2>
+ <input type="month" value="${month}" onchange="month=this.value||month;render()">
+ <div class="grid" style="margin-top:8px">
+  <div class="stat"><small>Good eggs</small><b>${num(good)}</b></div>
+  <div class="stat"><small>Rejects</small><b>${num(rej)} <small>(${good+rej?Math.round(rej/(good+rej)*100):0}%)</small></b></div>
+  <div class="stat"><small>Revenue</small><b class="pos">${money(rev)}</b></div>
+  <div class="stat"><small>Expenses + bird purchases</small><b class="neg">${money(exp)}</b></div>
+  <div class="stat"><small>Profit / loss</small><b class="${profit>=0?'pos':'neg'}">${money(profit)}</b></div>
+  <div class="stat"><small>Died / culled / added</small><b>${sum(mo,'count')} / ${sum(cu,'count')} / ${sum(rs,'count')+sum(bt,'count')}</b></div>
+ </div>
+ <h2 style="margin-top:16px">Flock batches</h2>
+ ${live('batches').length?live('batches').sort((a,b)=>b.date.localeCompare(a.date)).map(b=>{const s=bStats(b);return `<div class="card" onclick="flockTab='batches';go('flock')"><b>${esc(b.name||b.date)}</b><small class="mut"> · ${s.ageW} wks old</small><div class="mut">${num(s.birds)} birds · ${s.rate}% lay (7-day avg)</div></div>`}).join(''):'<p class="mut">No batches yet. Tap "Flock batch" above to add your first one, then record eggs, deaths and culls against it.</p>'}`;
+}
+
+function list(t){
+ const T=TYPES[t];
+ const rows=live(t).sort((a,b)=>(b.date||'').localeCompare(a.date||'')||b.updatedAt-a.updatedAt);
+ return `<button class="btn full" onclick="openForm('${t}')">+ Add ${T.label.toLowerCase()}</button>
+ <div class="card" style="margin-top:10px">${rows.length?rows.slice(0,200).map(r=>`
+  <div class="row" onclick="openForm('${t}','${r.id}')"><div><b>${esc(r.date)}</b><small>${esc(T.line(r))}</small></div>
+  ${T.amt&&T.amt(r)!=null&&T.amt(r)!==''?`<b class="${T.amtNeg?'neg':'pos'}">${money(T.amt(r))}</b>`:''}</div>`).join(''):'<p class="mut">No records yet.</p>'}</div>`;
+}
+
+function batchList(){
+ const rows=live('batches').sort((a,b)=>b.date.localeCompare(a.date));
+ return `<button class="btn full" onclick="openForm('batches')">+ Add flock batch</button>`+(rows.length?rows.map(b=>{const s=bStats(b);return `
+ <div class="card" style="margin-top:10px" onclick="openForm('batches','${b.id}')">
+  <b>${esc(b.name||b.date)}</b> <small class="mut">placed ${esc(b.date)} · ${s.ageW} wks old</small>
+  <div class="grid" style="margin-top:8px">
+   <div class="stat"><small>Birds now</small><b>${num(s.birds)}</b></div>
+   <div class="stat"><small>Lay rate (7 days)</small><b>${s.rate}%</b></div>
+   <div class="stat"><small>Died / culled</small><b>${s.died} / ${s.culled}</b></div>
+   <div class="stat"><small>Eggs (good / reject)</small><b>${num(s.good)} / ${num(s.rej)}</b></div>
+  </div></div>`}).join(''):'<p class="mut">No batches yet.</p>');
+}
+function flock(){
+ const tabs=['batches','restock','mortality','culling'];
+ return `<div class="stat" style="margin-bottom:10px"><small>Birds in flock now</small><b>${num(flockCount())}</b></div>
+ <div class="seg">${tabs.map(t=>`<button class="${flockTab===t?'on':''}" onclick="flockTab='${t}';render()">${TYPES[t].icon} ${t==='restock'?'Top-up':TYPES[t].tab}</button>`).join('')}</div>`+(flockTab==='batches'?batchList():list(flockTab));
+}
+
+/* ---------- form ---------- */
+function openForm(t,id){
+ const T=TYPES[t];
+ const rec=id?db[t].find(r=>r.id===id):{date:today(),unit:T.fields.find(f=>f.k==='unit')?.o[0]};
+ $('#sheet').innerHTML=`<h2>${id?'Edit':'Add'} ${T.label.toLowerCase()}</h2>`+T.fields.map(f=>{
+  const v=rec[f.k]??'';
+  if(f.t==='batch'){const bs=live('batches').sort((a,b)=>b.date.localeCompare(a.date));const cur=v||(id?'':(bs[0]?.id||''));
+   return `<label>${f.l}</label><select id="f_${f.k}"><option value="">No batch / whole flock</option>${bs.map(b=>`<option value="${b.id}" ${b.id===cur?'selected':''}>${esc(b.name||b.date)}</option>`).join('')}</select>`}
+  if(f.t==='select')return `<label>${f.l}</label><select id="f_${f.k}">${f.o.map(o=>`<option ${o===v?'selected':''}>${esc(o)}</option>`).join('')}</select>`;
+  if(f.t==='number')return `<label>${f.l}</label><input id="f_${f.k}" type="number" inputmode="decimal" step="any" min="0" value="${esc(v)}">`;
+  return `<label>${f.l}</label><input id="f_${f.k}" type="${f.t}" value="${esc(v)}">`;
+ }).join('')+`<div class="acts">${id?`<button class="btn del" onclick="del('${t}','${id}')">Delete</button>`:''}<button class="btn alt" onclick="closeForm()">Cancel</button><button class="btn" onclick="saveForm('${t}','${id||''}')">Save</button></div>`;
+ $('#modal').classList.remove('hidden');
+ if(t==='sales'){
+  const calc=()=>{$('#f_total').value=((+$('#f_qty').value||0)*(+$('#f_price').value||0)).toFixed(2)};
+  $('#f_qty').oninput=calc;$('#f_price').oninput=calc;
+ }
+}
+function closeForm(){$('#modal').classList.add('hidden')}
+function saveForm(t,id){
+ const T=TYPES[t];const o={};
+ for(const f of T.fields){
+  const v=$('#f_'+f.k).value;
+  o[f.k]=f.t==='number'?(parseFloat(v)||0):v.trim();
+ }
+ if(!o.date){toast('Please pick a date');return}
+ let r=id?db[t].find(x=>x.id===id):null;
+ if(r)Object.assign(r,o);else{r={id:uid(),...o,deleted:0};db[t].push(r)}
+ r.updatedAt=Date.now();
+ cfg.dirty=true;saveDb();saveCfg();closeForm();render();toast('Saved');autoSync();
+}
+function del(t,id){
+ if(!confirm('Delete this record?'))return;
+ const r=db[t].find(x=>x.id===id);r.deleted=1;r.updatedAt=Date.now();
+ cfg.dirty=true;saveDb();saveCfg();closeForm();render();autoSync();
+}
+$('#modal').addEventListener('click',e=>{if(e.target.id==='modal')closeForm()});
+
+/* ---------- Google Drive / Sheets sync ---------- */
+function syncView(){
+ return `<div class="card">
+  <p><b>Status:</b> ${cfg.dirty?'Unsynced changes':'All synced'}${cfg.lastSync?`<br><span class="mut">Last sync: ${new Date(cfg.lastSync).toLocaleString()}</span>`:''}</p>
+  <button class="btn full" id="syncBtn" onclick="doSync()">Sign in &amp; sync now</button>
+  ${cfg.sheetId?`<p><a href="https://docs.google.com/spreadsheets/d/${esc(cfg.sheetId)}" target="_blank">Open the Google Sheet ↗</a></p>`:''}
+ </div>
+ <div class="card"><h2>Use on another phone or account</h2>
+  <p class="mut">1) Sync once so the sheet exists. 2) Open the sheet in Google Sheets → Share → add the other person's Google email as <b>Editor</b>. 3) Tap below and send the link; opening it on the other phone connects it automatically.</p>
+  <button class="btn alt full" onclick="copyLink()">Copy connection link</button>
+ </div>
+ <div class="card"><h2>Settings</h2>
+  <label>Google OAuth Client ID</label>
+  <input id="cid" placeholder="xxxx.apps.googleusercontent.com" value="${esc(cfg.clientId||'')}">
+  <label>Google Sheet ID (leave blank to create a new sheet)</label>
+  <input id="sid" placeholder="paste sheet ID or full sheet link" value="${esc(cfg.sheetId||'')}">
+  <label>Currency symbol</label>
+  <input id="cur" value="${esc(cfg.currency)}" maxlength="4">
+  <button class="btn alt full" style="margin-top:12px" onclick="saveSettings()">Save settings</button>
+ </div>
+ <div class="card"><h2>How it works</h2>
+  <p class="mut">Records are saved on your phone first, so the app works offline. Tap sync (or the badge at the top) to merge with the shared Google Sheet. After you sign in, changes also sync automatically for about an hour. Every device merges by latest edit, so nothing is overwritten.</p></div>`;
+}
+function copyLink(){
+ if(!cfg.sheetId||!cfg.clientId){toast('Sync once first');return}
+ const u=location.origin+location.pathname+'?cid='+encodeURIComponent(cfg.clientId)+'&sheet='+encodeURIComponent(cfg.sheetId);
+ (navigator.clipboard?navigator.clipboard.writeText(u):Promise.reject()).then(()=>toast('Link copied'),()=>prompt('Copy this link:',u));
+}
+function saveSettings(){
+ cfg.clientId=$('#cid').value.trim();
+ let sid=$('#sid').value.trim();const m=sid.match(/\/d\/([\w-]+)/);if(m)sid=m[1];
+ if(sid!==(cfg.sheetId||'')){cfg.sheetId=sid;cfg.lastSync=0}
+cfg.currency=$('#cur').value.trim()||'₱';
+ saveCfg();toast('Settings saved');render();
+}
+let tok=null,tokExp=0,syncing=false,syncTimer=null;
+const tokOk=()=>tok&&Date.now()<tokExp-60000;
+function getToken(){
+ if(tokOk())return Promise.resolve(tok);
+ return new Promise((res,rej)=>{
+  if(!window.google||!google.accounts){rej(new Error('Google sign-in not loaded. Check your internet connection.'));return}
+  const c=google.accounts.oauth2.initTokenClient({
+   client_id:cfg.clientId,
+   scope:'https://www.googleapis.com/auth/spreadsheets',
+   callback:r=>{if(r.error)return rej(new Error(r.error_description||r.error));tok=r.access_token;tokExp=Date.now()+(+r.expires_in||3600)*1000;res(tok)},
+   error_callback:e=>rej(new Error(e.type==='popup_closed'?'Sign-in cancelled':(e.message||e.type||'Sign-in failed')))
+  });
+  c.requestAccessToken();
+ });
+}
+async function api(url,opt,token){
+ const r=await fetch(url,{...opt,headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'}});
+ if(!r.ok){const e=new Error('Google API '+r.status+': '+(await r.text()).slice(0,200));e.status=r.status;throw e}
+ return r.json();
+}
+async function createSheet(token){
+ const c=await api('https://sheets.googleapis.com/v4/spreadsheets',{method:'POST',body:JSON.stringify({
+  properties:{title:SHEET_NAME},
+  sheets:Object.values(TYPES).map(T=>({properties:{title:T.tab}}))
+ })},token);
+ return c.spreadsheetId;
+}
+function rowsToRecords(t,values){
+ if(!values||values.length<2)return [];
+ const head=values[0];
+ return values.slice(1).filter(r=>r[0]).map(r=>{
+  const o={};head.forEach((h,i)=>o[h]=r[i]);
+  for(const f of TYPES[t].fields){if(f.t==='number')o[f.k]=parseFloat(o[f.k])||0;else o[f.k]=o[f.k]??''}
+  o.updatedAt=Number(o.updatedAt)||0;o.deleted=Number(o.deleted)?1:0;
+  return o;
+ });
+}
+async function doSync(silent){
+ if(syncing)return;
+ if(!cfg.clientId){if(!silent)toast('Add your Google Client ID first');return}
+ if(silent&&!tokOk())return;
+ syncing=true;
+ const btn=$('#syncBtn');if(btn){btn.disabled=true;btn.textContent='Syncing…'}
+ try{
+  const token=await getToken();
+  if(!cfg.sheetId){cfg.sheetId=await createSheet(token);saveCfg()}
+  const base=`https://sheets.googleapis.com/v4/spreadsheets/${cfg.sheetId}`;
+  const keys=Object.keys(TYPES);
+  const meta=await api(`${base}?fields=sheets.properties.title`,{},token);
+  const have=(meta.sheets||[]).map(s=>s.properties.title);
+  const missing=keys.filter(k=>!have.includes(TYPES[k].tab));
+  if(missing.length)await api(`${base}:batchUpdate`,{method:'POST',body:JSON.stringify({requests:missing.map(k=>({addSheet:{properties:{title:TYPES[k].tab}}}))})},token);
+  const ranges=keys.map(k=>'ranges='+encodeURIComponent(TYPES[k].tab+'!A:Z')).join('&');
+  await finish(token,keys,await api(`${base}/values:batchGet?${ranges}`,{},token));
+ }catch(e){
+  if(!silent)toast((e.status===403||e.status===404)?'No access to this sheet. Ask the owner to share it with your Google account as Editor, or check the sheet ID.':e.message);
+ }
+ syncing=false;
+ if(screen==='sync')render();
+}
+function autoSync(){clearTimeout(syncTimer);syncTimer=setTimeout(()=>doSync(true),2500)}
+async function finish(token,keys,got){
+ const base=`https://sheets.googleapis.com/v4/spreadsheets/${cfg.sheetId}`;
+ keys.forEach((k,i)=>{
+  const remote=rowsToRecords(k,got.valueRanges[i].values);
+  const map=new Map(db[k].map(r=>[r.id,r]));
+  for(const r of remote){const l=map.get(r.id);if(!l||r.updatedAt>l.updatedAt)map.set(r.id,r)}
+  db[k]=[...map.values()];
+ });
+ saveDb();
+ const data=keys.map(k=>({range:TYPES[k].tab+'!A1',values:[cols(k),...db[k].map(r=>cols(k).map(c=>r[c]??''))]}));
+ await api(`${base}/values:batchClear`,{method:'POST',body:JSON.stringify({ranges:keys.map(k=>TYPES[k].tab+'!A:Z')})},token);
+ await api(`${base}/values:batchUpdate`,{method:'POST',body:JSON.stringify({valueInputOption:'RAW',data})},token);
+ cfg.dirty=false;cfg.lastSync=Date.now();saveCfg();render();toast('Synced with Google Drive ✓');
+}
+
+/* ---------- boot ---------- */
+load();
+{const q=new URLSearchParams(location.search);
+ if(q.get('sheet')||q.get('cid')){if(q.get('cid'))cfg.clientId=q.get('cid');if(q.get('sheet'))cfg.sheetId=q.get('sheet');saveCfg();history.replaceState(null,'',location.pathname);setTimeout(()=>{screen='sync';render();toast('Connected. Tap Sign in & sync now.')},300)}}
+$('#badge').onclick=()=>doSync();
+render();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
